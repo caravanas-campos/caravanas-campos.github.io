@@ -262,6 +262,7 @@ const VISTAS = {
   virgenes: {t:'Vírgenes',   admin:true, f:vVirgenes},
   lotes:    {t:'Lotes',      admin:true, f:vLotes},
   bajas:    {t:'Bajas',      admin:true, f:vBajas},
+  recaravaneo:{t:'Recaravaneo', admin:true, f:vRecaravaneo},
   sesiones: {t:'Sesiones',   admin:false, obs:true, f:vSesiones},
   stock:    {t:'Stock SENASA', admin:false, f:vStock},
   usuarios: {t:'Configuración', admin:true, f:vUsuarios},
@@ -656,6 +657,10 @@ async function consultarNums(nums,res){
   }
   box.append(cab);
   if(d.items&&d.items.length){
+    // detalle de las excluidas (a dónde fueron / por qué)
+    const detEx={};
+    const exNums=d.items.filter(i=>i.estado==='excluida').map(i=>String(i.caravana));
+    if(exNums.length){ try{ const q=await sb.from('caravanas').select('numero,obs,fecha_baja').in('numero',exNums); (q.data||[]).forEach(x=>detEx[x.numero]=(x.obs||'')+(x.fecha_baja?' ('+x.fecha_baja+')':'')); }catch(e){} }
     const tb=el('table');
     tb.append(el('thead',{},filaTH(['Caravana','Categoría','Estado','DTe ingreso','DTe salida','SENASA','VISEC','Ingreso','40 días','90 días'])));
     const tbody=el('tbody');
@@ -668,8 +673,9 @@ async function consultarNums(nums,res){
         if(f==='proceso' && !VISEC_PROV.includes(v.estado)) continue;
         if(f && f!=='sin' && f!=='proceso' && v.estado!==f) continue;
         const tr=el('tr');
-        tr.append(td(it.caravana,'num'),td(it.categoria),
-          tdChip(it.activa?'activa':it.estado, it.activa?'ok':'warn'),
+        const tdE=tdChip(it.activa?'activa':it.estado, it.activa?'ok':'warn');
+        if(it.estado==='excluida'&&detEx[it.caravana]) tdE.append(el('div',{className:'mut',style:'font-size:.78rem;margin-top:.15rem'},detEx[it.caravana]));
+        tr.append(td(it.caravana,'num'),td(it.categoria),tdE,
           tdDte(dm.get(visecNorm(it.caravana))), tdSalida(dm.get(visecNorm(it.caravana))),
           td(it.estado_senasa||'—'), tdVisec(v),
           td(it.fecha_activacion||'—','num'),td(it.fecha_40||'—','num'),td(it.fecha_90||'—','num'));
@@ -1505,6 +1511,74 @@ function vVirgenes(cont){
   }
   verUltimas();
 
+  // ---- Excluir vírgenes (quedan en el campo, pero fuera del stock) ----
+  const ex=el('div',{className:'tarjeta',style:'margin-top:1rem'});
+  ex.append(el('h3',{},'Excluir vírgenes del stock'));
+  ex.append(el('div',{className:'mut',style:'margin-bottom:.5rem'},
+    'Para caravanas que se entregaron a otro o ya no se van a usar acá. Siguen figurando en este campo con la etiqueta "excluida" y el detalle, pero no cuentan como vírgenes.'));
+  const exTa=el('textarea',{rows:4,placeholder:'Pegá los números (o un rango). Uno por línea o separados por coma.'});
+  const exDet=el('input',{placeholder:'Ej.: entregadas a SUC. DE ITURRIOZ'});
+  const exB=el('button',{className:'sec'},'Excluir de vírgenes');
+  ex.append(el('label',{},'Números'),exTa);
+  const exFila=el('div',{className:'fila',style:'margin-top:.6rem;align-items:end'});
+  exFila.append(el('div',{style:'flex:3'},el('label',{},'Detalle de la exclusión (a dónde fueron / por qué)'),exDet),
+                el('div',{style:'flex:0 0 auto'},exB));
+  ex.append(exFila);
+  const exRes=el('div'); ex.append(exRes);
+  cont.append(ex);
+  const exBox=el('div'); cont.append(exBox);
+
+  async function verExcluidas(){
+    exBox.innerHTML='';
+    try{
+      const u=await rpc('listar_excluidas',{});
+      if(!u||!u.total) return;
+      const c=el('div',{className:'tarjeta'});
+      c.append(el('h3',{},'Excluidas: '+fmt(u.total)));
+      const tb=el('table');
+      tb.append(el('thead',{},filaTH(['Fecha','Detalle','Cantidad','Desde','Hasta',''])));
+      const tbody=el('tbody');
+      (u.grupos||[]).forEach(g=>{
+        const tr=el('tr');
+        const bV=el('button',{className:'sec',style:'padding:.2rem .5rem;font-size:.8rem'},'ver');
+        const bR=el('button',{className:'sec',style:'padding:.2rem .5rem;font-size:.8rem;margin-left:.3rem'},'↩ reincorporar');
+        bV.onclick=()=>{ exTa.value=(g.numeros||[]).join('\n'); exDet.value=g.detalle||''; exTa.scrollIntoView({behavior:'smooth'}); };
+        bR.onclick=async()=>{
+          if(!confirm('¿Volver a vírgenes las '+g.cantidad+' caravanas ("'+(g.detalle||'')+'")?')) return;
+          bR.disabled=true;
+          try{ await rpc('reincorporar_excluidas',{p_texto:(g.numeros||[]).join('\n')}); verUltimas(); verExcluidas(); }
+          catch(e){ alert('Error: '+errMsg(e)); bR.disabled=false; }
+        };
+        const tdB=el('td'); tdB.append(bV,bR);
+        tr.append(td(g.fecha||'—','num'),td(g.detalle||'—'),td(fmt(g.cantidad),'num'),td(g.desde||'—','num'),td(g.hasta||'—','num'),tdB);
+        tbody.append(tr);
+      });
+      tb.append(tbody); c.append(tb);
+      exBox.append(c);
+    }catch(e){}
+  }
+  verExcluidas();
+
+  exB.onclick=async()=>{
+    exRes.innerHTML='';
+    if(!exTa.value.trim()){exRes.append(el('div',{className:'aviso'},'Pegá los números a excluir.'));return;}
+    if(!exDet.value.trim()){exRes.append(el('div',{className:'aviso'},'Escribí el detalle (a dónde fueron / por qué).'));return;}
+    const n=desglosar(exTa.value).length;
+    if(!confirm('¿Excluir '+n+' número(s) de vírgenes de '+CAMPO.nombre+'?\nDetalle: '+exDet.value.trim())) return;
+    exB.disabled=true;exB.innerHTML='<span class="spin"></span>';
+    try{
+      const r=await rpc('excluir_virgenes',{p_texto:exTa.value,p_detalle:exDet.value.trim()});
+      const c=el('div',{className:'tarjeta',style:'margin-top:.6rem'},
+        el('h3',{},'Listo ✔'),
+        el('div',{},`Excluidas: ${fmt(r.excluidas)} · vírgenes en stock ahora: ${fmt(r.total_virgenes)} · excluidas en total: ${fmt(r.total_excluidas)}`));
+      if(r.no_virgenes&&r.no_virgenes.length) c.append(el('div',{className:'aviso',style:'margin-top:.4rem'},'No estaban vírgenes (no se tocaron): '+r.no_virgenes.slice(0,40).join(', ')+(r.no_virgenes.length>40?'…':'')));
+      if(r.no_estan&&r.no_estan.length) c.append(el('div',{className:'aviso',style:'margin-top:.4rem'},'No están en este campo: '+r.no_estan.slice(0,40).join(', ')+(r.no_estan.length>40?'…':'')));
+      exRes.append(c);
+      exTa.value=''; exDet.value=''; verUltimas(); verExcluidas();
+    }catch(e){exRes.append(el('div',{className:'aviso'},'Error: '+errMsg(e)));}
+    exB.disabled=false;exB.textContent='Excluir de vírgenes';
+  };
+
   file.onchange=async()=>{ const nums=await numerosDeArchivo(file.files[0]); ta.value=nums.join('\n'); };
   b.onclick=async()=>{
     if(!ta.value.trim()){res.innerHTML='';res.append(el('div',{className:'aviso'},'Pegá o subí los números.'));return;}
@@ -1903,6 +1977,86 @@ async function detalleCaravanasEnFila(tr, columna, valor, colspan, descripcion){
   }
   tdd.append(inner); trd.append(tdd);
   tr.parentNode.insertBefore(trd,tr.nextSibling);
+}
+
+// ======================================================================
+//  VISTA · RECARAVANEO (vieja → baja; nueva → alta con los datos de la vieja)
+// ======================================================================
+function vRecaravaneo(cont){
+  cont.append(el('h2',{},'Recaravaneo'));
+  cont.append(el('div',{className:'mut',style:'margin-bottom:.7rem'},
+    'Para animales a los que se les cambió la caravana (por ejemplo visual → electrónica). La caravana vieja se da de baja y la nueva se da de alta '
+    +'con la misma categoría, fecha de ingreso, guía y caja de la vieja (conserva los 40/90 días). Trabaja sobre el campo seleccionado: '+CAMPO.nombre+'.'));
+  const t=el('div',{className:'tarjeta'});
+  const ta=el('textarea',{rows:8,placeholder:'Un par por línea (o separados por ;): VIEJA-NUEVA\nEj.: VH820J712-032010038467275'});
+  t.append(el('label',{},'Pares VIEJA-NUEVA'),ta);
+  const fila=el('div',{className:'fila',style:'margin-top:.6rem;align-items:end'});
+  const fc=campoFecha();
+  const file=el('input',{type:'file',accept:'.xlsx,.xls,.csv'});
+  const bPrev=el('button',{className:'sec'},'Previsualizar');
+  fila.append(el('div',{},el('label',{},'Fecha del recaravaneo (baja de la vieja)'),fc.el),
+              el('div',{},el('label',{},'…o subí un Excel (columna A vieja, columna B nueva)'),file),
+              el('div',{style:'flex:0 0 auto'},bPrev));
+  t.append(fila);
+  cont.append(t);
+  const res=el('div'); cont.append(res);
+
+  file.onchange=async()=>{
+    const f=file.files[0]; if(!f) return;
+    const buf=await f.arrayBuffer(); const wb=XLSX.read(buf,{type:'array'}); const ws=wb.Sheets[wb.SheetNames[0]];
+    const rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});
+    const pares=[]; for(const r of rows){ const a=String(r[0]||'').trim(), b=String(r[1]||'').trim(); if(a&&b&&/\d/.test(b)) pares.push(a+'-'+b); }
+    ta.value=pares.join('\n');
+  };
+
+  bPrev.onclick=async()=>{
+    res.innerHTML='';
+    if(!ta.value.trim()){ res.append(el('div',{className:'aviso'},'Pegá los pares VIEJA-NUEVA.')); return; }
+    bPrev.disabled=true; bPrev.innerHTML='<span class="spin"></span>';
+    try{
+      const p=await rpc('previsualizar_recaravaneo',{p_texto:ta.value});
+      const box=el('div',{className:'tarjeta'});
+      box.append(el('h3',{},'Previsualización'));
+      const linea=el('div',{});
+      linea.append(`Pares leídos: ${fmt(p.total)} · listos: `,el('strong',{},fmt(p.ok)),` · con problemas: `,el('strong',{style:p.con_problemas?'color:#8a2626':''},fmt(p.con_problemas)));
+      if(p.lineas_ignoradas) linea.append(` · líneas que no pude leer: ${p.lineas_ignoradas}`);
+      box.append(linea);
+      const tb=el('table',{style:'margin-top:.5rem'});
+      tb.append(el('thead',{},filaTH(['#','Vieja','Nueva','Estado vieja','Categoría','Ingreso','Caja','Problema'])));
+      const tbody=el('tbody');
+      const items=(p.items||[]).slice().sort((a,b)=>(a.problema?0:1)-(b.problema?0:1)||a.orden-b.orden);
+      items.forEach(it=>{
+        const tr=el('tr'); if(it.problema) tr.style.background='#fbf3df';
+        tr.append(td(it.orden,'num'),td(it.vieja,'num'),td(it.nueva,'num'),
+          it.estado_vieja?tdChip(it.estado_vieja,it.estado_vieja==='activa'?'ok':'warn'):td('—'),
+          td(it.categoria||'—'),td(it.fecha_ingreso||'—','num'),td(it.lote||'—'),td(it.problema||'✔'));
+        tbody.append(tr);
+      });
+      tb.append(tbody); const w=el('div',{className:'tablewrap'}); w.append(tb); box.append(w);
+      const acc=el('div',{style:'margin-top:.8rem;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap'});
+      const bGo=el('button',{},'Confirmar recaravaneo de '+fmt(p.ok));
+      if(p.con_problemas>0||!p.ok){ bGo.disabled=true; acc.append(bGo, el('span',{className:'mut'},p.ok?'Corregí o sacá las líneas con problemas y volvé a previsualizar.':'No hay pares listos.')); }
+      else acc.append(bGo);
+      const out=el('div',{style:'margin-top:.6rem'});
+      box.append(acc,out);
+      bGo.onclick=async()=>{
+        const fiso=fc.getISO(); if(!fiso){ out.innerHTML=''; out.append(el('div',{className:'aviso'},'Revisá la fecha (DÍA/MES/AÑO).')); return; }
+        if(!confirm('¿Recaravanear '+p.ok+' animales en '+CAMPO.nombre+'?\n\nLas viejas quedan de BAJA con fecha '+fc.input.value+' y las nuevas de ALTA con los datos de cada vieja.')) return;
+        bGo.disabled=true; bGo.innerHTML='<span class="spin"></span>';
+        try{
+          const r=await rpc('recaravanear',{p_texto:ta.value,p_fecha:fiso});
+          out.innerHTML='';
+          out.append(el('div',{className:'tarjeta',style:'margin:0'},
+            el('h3',{},'Listo ✔'),
+            el('div',{},`Recaravaneadas: ${fmt(r.recaravaneadas)} · fecha ${r.fecha}`),
+            el('div',{className:'mut',style:'margin-top:.3rem'},`Activas ahora en ${CAMPO.nombre}: ${fmt(r.activas_ahora)}. Las nuevas quedaron en la misma caja que las viejas; podés verlas en Consultar.`)));
+          ta.value=''; bGo.textContent='Hecho';
+        }catch(e){ out.innerHTML=''; out.append(el('div',{className:'aviso'},'Error: '+errMsg(e))); bGo.disabled=false; bGo.textContent='Confirmar recaravaneo de '+fmt(p.ok); }
+      };
+      res.append(box);
+    }catch(e){ res.append(el('div',{className:'aviso'},'Error: '+errMsg(e))); }
+    bPrev.disabled=false; bPrev.textContent='Previsualizar';
+  };
 }
 
 // ======================================================================
