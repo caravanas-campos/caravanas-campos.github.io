@@ -2678,7 +2678,13 @@ function gsFormulario(box, ctx){
   const a1=el('div',{className:'acc',style:'margin-bottom:.6rem'}); a1.append(bMas,total);
   const tCar=el('textarea',{id:'gs-caravanas',placeholder:'Pegá la columna del Excel, una caravana por renglón',spellcheck:false});
   const cCar=el('span',{className:'cuenta',id:'gs-cuenta-caravanas'});
-  f2.append(anim,a1,lab('Caravanas',tCar,{id:'gs-hint-car'}),cCar);
+  // Tomar las caravanas de un pre-despacho de Bajas (salidas del campo seleccionado arriba; sólo lectura)
+  const sPD=el('select',{id:'gs-predesp'}); sPD.append(new Option('Cargando pre-despachos…',''));
+  const bPD=el('button',{className:'sec chico',type:'button'},'Usar sus caravanas');
+  const iPD=el('div',{className:'cuenta',id:'gs-predesp-info'});
+  const rPD=el('div',{className:'acc',style:'align-items:end;margin-bottom:.5rem'}); const wPD=el('div',{style:'flex:1;min-width:220px'});
+  wPD.append(lab('Pre-despacho de Bajas',sPD,{t:'opcional, del campo '+(CAMPO&&CAMPO.nombre||'seleccionado')})); rPD.append(wPD,bPD);
+  f2.append(anim,a1,rPD,iPD,lab('Caravanas',tCar,{id:'gs-hint-car'}),cCar);
 
   // Faena
   const f3=fs('Faena');
@@ -2776,6 +2782,39 @@ function gsFormulario(box, ctx){
     gsOpciones(sOri, GS_CAT.renspa.map(o=>({label:o.codigo+' · '+o.nombre,value:o.codigo})), GS_CAT.renspa.length?null:'Agregá un RENSPA en Datos guardados');
     gsOpciones(sDes, GS_CAT.destinos.map(o=>({label:o.nombre+' · '+o.codigo,value:o.codigo})), GS_CAT.destinos.length?null:'Agregá un destino en Datos guardados');
     gsOpciones(sCon, GS_CAT.consignatarios.map(o=>({label:o.oncca+' · '+o.nombre,value:o.oncca})), 'Sin consignatario');
+  };
+  let SAL=[];
+  (async()=>{
+    try{ SAL=(await rpc('historial_salidas',{p_limite:100}))||[];
+      SAL.sort((a,b)=>(a.estado==='preparacion'?0:1)-(b.estado==='preparacion'?0:1));
+      gsOpciones(sPD, SAL.map(x=>({value:String(x.id),label:`${x.estado==='preparacion'?'En preparación':'Baja confirmada'} · N° ${x.numero||'S/N'} · ${fechaAR(x.fecha)} · ${x.destino||'sin destino'} · ${x.cantidad} caravanas`})),
+        SAL.length?'— elegí un pre-despacho —':'No hay pre-despachos en Bajas');
+    }catch(e){ gsOpciones(sPD,[], 'No pude leer Bajas: '+errMsg(e)); }
+  })();
+  bPD.onclick=async()=>{
+    const s=SAL.find(x=>String(x.id)===sPD.value); if(!s){ iPD.textContent='Elegí un pre-despacho.'; iPD.className='cuenta bad'; return; }
+    bPD.disabled=true; iPD.className='cuenta'; iPD.textContent='Leyendo caravanas…';
+    try{
+      const {data,error}=await sb.from('v_caravanas').select('numero,categoria').eq('salida_id',s.id).order('numero').range(0,4999);
+      if(error) throw error;
+      const nums=(data||[]).map(x=>con0(x.numero).toUpperCase());
+      if(!nums.length){ iPD.textContent='Ese pre-despacho no tiene caravanas cargadas.'; iPD.className='cuenta bad'; bPD.disabled=false; return; }
+      if(tCar.value.trim() && !tCar.dataset.confirmar){ tCar.dataset.confirmar='1'; iPD.textContent='Ya hay caravanas pegadas: tocá "Usar sus caravanas" otra vez para reemplazarlas.'; iPD.className='cuenta bad'; bPD.disabled=false; return; }
+      delete tCar.dataset.confirmar;
+      tCar.value=nums.join('\n');
+      const cats={}; (data||[]).forEach(x=>{ const c=x.categoria||'sin categoría'; cats[c]=(cats[c]||0)+1; });
+      // Si las categorías del portal coinciden con las de SIGSA y no hay animales cargados, completa las cantidades.
+      const todas=Object.keys(cats).every(c=>GS_CATS.includes(c));
+      if(todas && !animales().length){
+        [...anim.children].slice(1).forEach(x=>x.remove());
+        Object.entries(cats).forEach(([c,n],i)=>{ if(i>0) filaAnimal(); const f=anim.children[i]; f.querySelector('select').value=c; f.querySelector('input').value=n; });
+      }
+      if(!iObs.value.trim()) iObs.value=`Pre-despacho Bajas N° ${s.numero||'S/N'}`;
+      iPD.textContent=`Cargadas ${nums.length} caravanas del pre-despacho N° ${s.numero||'S/N'} (`+Object.entries(cats).map(([c,n])=>`${c}: ${n}`).join(', ')+')'+
+        (todas?'':' · revisá las categorías de SIGSA, en el portal están como '+Object.keys(cats).join('/'));
+      iPD.className='cuenta ok'; contar();
+    }catch(e){ iPD.textContent='No pude leer las caravanas: '+errMsg(e); iPD.className='cuenta bad'; }
+    bPD.disabled=false;
   };
   filaAnimal(); pintarTipo(); ctx.pintarSelects();
   sTipo.onchange=pintarTipo; sMot.onchange=pintarMotivo; bMas.onclick=filaAnimal;
