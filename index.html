@@ -2914,7 +2914,46 @@ async function gsLista(lista){
   lista.append(el('p',{className:'mut',style:'margin:0 0 .5rem'},
     `${data.length} pedido${data.length===1?'':'s'}`+(GS_FILTRO?` en estado ${GS_ESTADOS[GS_FILTRO]}`:'')+' · el más nuevo arriba'));
   if(!data.length){ lista.append(el('p',{className:'mut'},GS_FILTRO?'No hay pedidos en ese estado.':'Todavía no hay pedidos. Cargá el primero con el formulario.')); return; }
+  await gsArcaLeer(data.map(p=>p.id));
   data.forEach(p=>lista.append(gsTarjeta(p,()=>gsLista(lista))));
+}
+
+// Abrir ARCA en la PC: el botón lo ve solo quien está autorizado; lo atiende el programa de la PC
+let GS_ARCA={puedo:false, ult:{}};
+async function gsArcaLeer(ids){
+  GS_ARCA={puedo:false, ult:{}};
+  try{
+    const p=await sb.rpc('guias_arca_puedo'); if(p.error) return;   // sin el patch SQL no hay botón
+    GS_ARCA.puedo=p.data===true;
+    if(!ids.length) return;
+    const q=await sb.from('guias_arca_pedidos').select('*').in('pedido_id',ids).order('id',{ascending:false});
+    if(q.error) return;
+    q.data.forEach(r=>{ if(!GS_ARCA.ult[r.pedido_id]) GS_ARCA.ult[r.pedido_id]=r; });
+  }catch(e){}
+}
+function gsArcaTexto(r){
+  if(!r) return '';
+  const h=gsFechaHora(r.atendido_en||r.pedido_en);
+  if(r.estado==='abierto') return `ARCA abierto en la PC · ${h}`;
+  if(r.estado==='fallo') return `No se pudo abrir ARCA en la PC · ${h}`+(r.detalle?` · ${r.detalle}`:'');
+  if(r.estado==='abriendo') return 'La PC está abriendo ARCA…';
+  return 'Aviso enviado a la PC, esperando que lo tome…';
+}
+function gsArcaBoton(x, acc, lin, msg){
+  const bX=el('button',{className:'sec chico',type:'button'},'Abrir ARCA en la PC');
+  bX.onclick=async()=>{ bX.disabled=true; msg.innerHTML='';
+    try{
+      let r=await rpc('guias_abrir_arca',{p_id:x.id}); lin.textContent=gsArcaTexto(r);
+      for(let i=0;i<40 && ['pendiente','abriendo'].includes(r.estado);i++){
+        await new Promise(s=>setTimeout(s,3000));
+        if(!document.body.contains(lin)) return;
+        const q=await sb.from('guias_arca_pedidos').select('*').eq('id',r.id).maybeSingle();
+        if(q.data){ r=q.data; lin.textContent=gsArcaTexto(r); }
+      }
+      if(r.estado==='pendiente') lin.textContent='La PC no respondió. Fijate que esté prendida y con el programa de guías activo.';
+    }catch(e){ msg.append(el('div',{className:'msg e'},errMsg(e))); }
+    bX.disabled=false; };
+  acc.append(bX);
 }
 
 // PDF de la guía: se guardan en el depósito privado guias-pdf y guias_adjuntar pide el mail
@@ -3007,7 +3046,13 @@ function gsTarjeta(x, recargar){
     caja.append(el('b',{},'Registrar resultado'), r, L('Nota',iN), L('PDF de la guía (quedan en el pedido y salen por mail)',iF), el('div',{style:'margin-top:.5rem'},bG));
     acc.append(bR);
   }
+  let linArca=null;
+  if(['pendiente','en_carga'].includes(est) && (GS_ARCA.puedo || GS_ARCA.ult[x.id])){
+    linArca=el('div',{className:'mut gs-arca',style:'margin-top:.4rem'},gsArcaTexto(GS_ARCA.ult[x.id]));
+    if(GS_ARCA.puedo) gsArcaBoton(x, acc, linArca, msg);
+  }
   if(acc.childNodes.length) a.append(acc);
+  if(linArca) a.append(linArca);
   if(caja) a.append(caja);
   a.append(msg);
   return a;
