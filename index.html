@@ -2917,6 +2917,32 @@ async function gsLista(lista){
   data.forEach(p=>lista.append(gsTarjeta(p,()=>gsLista(lista))));
 }
 
+// PDF de la guía: se guardan en el depósito privado guias-pdf y guias_adjuntar pide el mail
+function gsControlarPdf(fs){
+  if(fs.length>6) throw new Error('Se pueden agregar hasta 6 PDF por vez.');
+  if(new Set(fs.map(f=>f.name)).size!==fs.length) throw new Error('Hay dos PDF con el mismo nombre.');
+  fs.forEach(f=>{ if(!/\.pdf$/i.test(f.name)) throw new Error(`"${f.name}" no es un PDF.`);
+    if(f.size>10*1024*1024) throw new Error(`"${f.name}" pesa más de 10 MB.`); });
+}
+async function gsSubirPdf(idPed, fs){
+  const sub=[];
+  for(let i=0;i<fs.length;i++){ const f=fs[i];
+    const limpio=f.name.normalize('NFD').replace(/[^\w.-]+/g,'_');
+    const ruta=`${idPed}/${Date.now()}-${i}-${limpio}`;
+    const {error}=await sb.storage.from('guias-pdf').upload(ruta,f,{contentType:'application/pdf'});
+    if(error) throw new Error(`El resultado quedó guardado, pero no se subió "${f.name}": ${errMsg(error)}`);
+    sub.push({nombre:f.name,ruta});
+  }
+  try{ await rpc('guias_adjuntar',{p_id:idPed,p_pdfs:sub}); }
+  catch(e){ throw new Error('El resultado quedó guardado, pero los PDF no se agregaron al pedido: '+errMsg(e)); }
+}
+async function gsAbrirPdf(ruta){
+  const w=window.open('','_blank');
+  const {data,error}=await sb.storage.from('guias-pdf').createSignedUrl(ruta,600);
+  if(error){ if(w) w.close(); alert('No pude abrir el PDF: '+errMsg(error)); return; }
+  if(w) w.location.href=data.signedUrl; else location.href=data.signedUrl;
+}
+
 function gsTarjeta(x, recargar){
   const est=GS_ESTADOS[x.estado]?x.estado:'pendiente';
   const a=el('article',{className:'gs-ped '+est,id:'gs-pedido-'+x.id});
@@ -2939,6 +2965,10 @@ function gsTarjeta(x, recargar){
   fila('Carga',fechaAR(x.fecha_carga)); fila('Vencimiento',fechaAR(x.fecha_vencimiento));
   fila('Transporte',x.transporte); fila('Obs.',x.observaciones);
   fila('Predespacho',x.predespacho,true); fila('DT-e',x.dte,true); fila('Guía provincial',x.guia_provincial,true); fila('Nota resultado',x.nota_resultado);
+  if((x.pdfs||[]).length){ const dd=el('dd',{});
+    x.pdfs.forEach(f=>{ const bP=el('button',{className:'sec chico',type:'button',style:'margin:0 .4rem .3rem 0'},f.nombre);
+      bP.onclick=()=>gsAbrirPdf(f.ruta); dd.append(bP); });
+    dl.append(el('dt',{},'PDF de la guía'),dd); }
   if(x.tomado_en) fila('Tomado',`${gsFechaHora(x.tomado_en)} por ${x.tomado_por||'—'}`);
   if(x.resultado_en) fila('Resultado',`${gsFechaHora(x.resultado_en)} por ${x.resultado_por||'—'}`);
   if(x.anulado_en) fila('Anulado',`${gsFechaHora(x.anulado_en)} por ${x.anulado_por||'—'}`);
@@ -2968,8 +2998,13 @@ function gsTarjeta(x, recargar){
     const L=(t,i)=>{ const l=el('label',{htmlFor:i.id}); l.append(t,i); return l; };
     const r=el('div',{className:'row'}); r.append(L('Predespacho',iPD),L('DT-e',iDT),L('Guía provincial',iGP),L('Estado final',sE));
     const bG=el('button',{className:'chico',type:'button'},'Guardar resultado');
-    bG.onclick=()=>hacer(bG,()=>rpc('guias_resultado',{p_id:x.id,p_estado:sE.value,p_predespacho:iPD.value,p_dte:iDT.value,p_guia_provincial:iGP.value,p_nota:iN.value}));
-    caja.append(el('b',{},'Registrar resultado'), r, L('Nota',iN), el('div',{style:'margin-top:.5rem'},bG));
+    const iF=el('input',{id:id('pdf'),type:'file',accept:'.pdf,application/pdf',multiple:true});
+    bG.onclick=()=>hacer(bG,async()=>{
+      const fs=[...iF.files]; gsControlarPdf(fs);
+      await rpc('guias_resultado',{p_id:x.id,p_estado:sE.value,p_predespacho:iPD.value,p_dte:iDT.value,p_guia_provincial:iGP.value,p_nota:iN.value});
+      if(fs.length) await gsSubirPdf(x.id,fs);
+    });
+    caja.append(el('b',{},'Registrar resultado'), r, L('Nota',iN), L('PDF de la guía (quedan en el pedido y salen por mail)',iF), el('div',{style:'margin-top:.5rem'},bG));
     acc.append(bR);
   }
   if(acc.childNodes.length) a.append(acc);
