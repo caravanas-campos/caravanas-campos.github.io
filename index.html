@@ -118,6 +118,67 @@
     .dash .campos,.dash .stockgrid{grid-template-columns:1fr}
   }
 </style>
+<style id="movil-css">
+  /* ===== celular (11/12/2026): portal cómodo en pantallas chicas ===== */
+  .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+  @media(max-width:640px){
+    /* 16px en campos: el iPhone no hace zoom al tocarlos */
+    input,select,textarea{font-size:16px}
+    /* botones y casillas del tamaño de un dedo */
+    button{min-height:42px;padding:.55em .9em}
+    .gs button.chico{min-height:38px}
+    input[type=checkbox],input[type=radio]{width:22px;height:22px;flex:0 0 auto}
+    /* cabecera: marca + Salir arriba, campo abajo; al bajar queda fijo sólo el menú */
+    .top .marca{width:auto;flex:1;min-width:0}
+    #userLbl,.top .marca small,.top .in > div:not([id]):not(.marca){display:none}
+    #btnSalir{order:2;min-height:36px;padding:.3em .8em}
+    #campoBox{order:3}
+    #campoBox label{display:none}
+    #campoBox select{font-size:16px}
+    nav.menu{scrollbar-width:none;gap:0;
+      -webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
+    nav.menu::-webkit-scrollbar{display:none}
+    nav.menu a{padding:.75em .7em;font-size:.95rem}
+    h2{font-size:1.3rem}
+    .dash .campos,.dash .stockgrid{grid-template-columns:minmax(0,1fr)}
+    /* en filas de formulario, cada botón ocupa el ancho entero */
+    .fila > div > button{width:100%}
+    /* tablas con muchas columnas: se deslizan de costado sin romper la página */
+    .tablewrap{margin:0 -.8rem;padding:0 .8rem}
+    /* tablas tipo lista (Bajas): cada fila es una tarjetita */
+    table.cards thead{display:none}
+    table.cards,table.cards > tbody{display:block}
+    table.cards > tbody > tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.25rem .7rem;
+      border:1px solid var(--linea);border-radius:12px;padding:.6rem .75rem;margin-bottom:.6rem;background:#fff}
+    table.cards > tbody > tr.propuesta{background:#eaf1fb}
+    table.cards > tbody > tr > td{display:block;border:0;padding:.1rem 0;background:none!important}
+    table.cards > tbody > tr > td[data-label]::before{content:attr(data-label);display:block;font-size:.7rem;
+      text-transform:uppercase;letter-spacing:.04em;color:var(--gris);font-weight:700}
+    table.cards > tbody > tr > td[colspan]{grid-column:1/-1}
+    /* celdas de botones (sin título de columna): ancho entero, botones a la derecha */
+    table.cards > tbody > tr > td:not([data-label]):not([colspan]){grid-column:1/-1;display:flex;justify-content:flex-end;gap:.4rem}
+    table.cards > tbody > tr > td:not([data-label]):not([colspan]) + td:not([data-label]):not([colspan]){margin-top:-.2rem}
+    table.cards > tbody > tr > td:not([colspan]){overflow-wrap:break-word;min-width:0}
+    table.cards .chip{white-space:nowrap}
+    .tablewrap th,.tablewrap td{white-space:nowrap}
+    table.cards > tbody > tr > td:not([data-label]) > .fila{flex-wrap:nowrap;justify-content:flex-end;margin-top:.2rem}
+    table.cards > tbody > tr > td:not([data-label]) > .fila > *{min-width:0;flex:0 0 auto!important}
+    table.cards > tbody > tr > td:not([data-label]) > .fila > * > button{width:auto}
+    /* acción de borrar: discreta, para no tocarla sin querer */
+    table.cards > tbody > tr > td:not([data-label]):not([colspan]) button.gris{background:none;border:1px solid #d9c9c0;color:var(--naranja);min-height:36px;font-weight:600;padding:.3em .9em}
+    table.cards > tbody > tr > td[colspan]{padding:0}
+    /* el detalle que se abre al tocar una fila va pegado a su tarjeta */
+    table.cards > tbody > tr:has(+ tr > td[colspan]){margin-bottom:0;border-bottom-left-radius:0;border-bottom-right-radius:0}
+    table.cards > tbody > tr > td[colspan] > .tarjeta{margin:0 0 .6rem!important;border-top-left-radius:0;border-top-right-radius:0;padding:.7rem}
+    /* Guías SIGSA: categoría y cantidad lado a lado, botón grande al final */
+    .gs .animal{grid-template-columns:minmax(0,1fr) 84px auto!important}
+    .gs .row{grid-template-columns:minmax(0,1fr)}
+    .gs-ped dl{grid-template-columns:minmax(0,1fr);gap:0}
+    #gs-guardar{width:100%;min-height:48px;font-size:1.05rem}
+    .gs-ped dt{margin-top:.3rem;font-size:.75rem;text-transform:uppercase;letter-spacing:.03em}
+  }
+  @media(max-width:340px){.gs .animal{grid-template-columns:minmax(0,1fr)!important}}
+</style>
 </head>
 <body>
 
@@ -1092,7 +1153,7 @@ function vGuia(cont){
     const box=el('div',{className:'tarjeta',style:'border-color:#9db8dd;background:#eaf1fb'});
     box.append(el('h3',{},'Pre-ingresos del operario ('+lista.length+')'),
       el('div',{className:'mut',style:'margin-bottom:.4rem'},'El operario leyó estas caravanas al llegar. Tocá "Usar en el cierre": los números pasan al cuadro de caravanas electrónicas de abajo; completá categoría, fecha, origen y DTe y cerrá la guía.'));
-    const tb=el('table'); tb.append(el('thead',{},filaTH(['Fecha','Quién','Nota','Caravanas','',''])));
+    const tb=el('table',{className:'cards'}); tb.append(el('thead',{},filaTH(['Fecha','Quién','Nota','Caravanas','',''])));
     const tbody=el('tbody');
     lista.forEach(x=>{
       const bUsar=el('button',{},'Usar en el cierre'); const bDesc=el('button',{className:'gris'},'Descartar');
@@ -1195,7 +1256,7 @@ function vGuia(cont){
       const h=(await rpc('historial_guias',{p_limite:100}))||[];
       if(!h.length){ card.append(el('div',{className:'mut'},'Todavía no hay cierres cargados.')); }
       else{
-        const tb=el('table');
+        const tb=el('table',{className:'cards'});
         tb.append(el('thead',{},filaTH(['Fecha','N° guía','Origen','Categorías','Cantidad','Cargada',''])));
         const tbody=el('tbody');
         const esAdmin = ROL==='admin';
@@ -2100,7 +2161,7 @@ function vBajas(cont){
         `Hay ${props.length} pre-despacho(s) mandado(s) por el operario esperando la guía y la confirmación (filas en celeste). Tocá "Continuar" en cada uno.`));
       if(!h.length){ card.append(el('div',{className:'mut'},'Todavía no hay salidas cargadas.')); }
       else{
-        const tb=el('table');
+        const tb=el('table',{className:'cards'});
         tb.append(el('thead',{},filaTH(['Fecha','N°','Destino','Objetivo','Cargadas','Estado',''])));
         const tbody=el('tbody');
         h.forEach(s=>{
@@ -3124,6 +3185,36 @@ document.getElementById('btnLogin').onclick=login;
 document.getElementById('pass').addEventListener('keydown',e=>{if(e.key==='Enter')login();});
 document.getElementById('btnSalir').onclick=salir;
 arrancar();
+</script>
+<script>
+// ===== celular (11/12/2026) =====
+(function(){
+  const vista=document.getElementById('vista');
+  // Envuelve cada tabla para que se deslice de costado, y en las tablas tipo lista
+  // pone el nombre de la columna en cada celda (lo muestra la vista de tarjetas).
+  function arreglar(){
+    vista.querySelectorAll('table').forEach(t=>{
+      if(!t.classList.contains('cards') && !t.parentElement.classList.contains('tablewrap')){
+        const w=document.createElement('div'); w.className='tablewrap'; t.before(w); w.append(t);
+      }
+      if(t.classList.contains('cards') && t.tHead){
+        const ths=[...t.tHead.rows[0].cells].map(c=>c.textContent.trim());
+        [...t.tBodies[0].rows].forEach(r=>{ if(r.cells.length!==ths.length) return;
+          [...r.cells].forEach((c,i)=>{ if(ths[i]&&!c.dataset.label) c.dataset.label=ths[i]; }); });
+      }
+    });
+  }
+  let pend=false;
+  new MutationObserver(()=>{ if(pend) return; pend=true; requestAnimationFrame(()=>{ pend=false; arreglar(); }); })
+    .observe(vista,{childList:true,subtree:true});
+  // Al bajar, la cabecera se esconde y queda visible sólo el menú de pestañas.
+  const head=document.querySelector('header.top'), arriba=head.querySelector('.in');
+  function fijar(){ head.style.top = innerWidth<=640 ? -arriba.offsetHeight+'px' : ''; }
+  addEventListener('resize',fijar); new ResizeObserver(fijar).observe(arriba); fijar();
+  // La pestaña elegida siempre queda a la vista en el menú.
+  document.getElementById('menu').addEventListener('click',e=>{
+    const a=e.target.closest('a'); if(a) a.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'}); });
+})();
 </script>
 </body>
 </html>
