@@ -673,7 +673,9 @@ function listadoCaravanas(){
   };
   return t;
 }
-function desglosar(txt){ return String(txt||'').split(/[\s,;]+/).filter(Boolean); }
+// Junta el formato SENASA "032 010035699593" (país + espacio + 12 dígitos) en un solo número.
+function juntarPais(txt){ return String(txt||'').replace(/(^|[^\d])(\d{3})[ \t\u00a0]+(\d{12})(?!\d)/g,'$1$2$3'); }
+function desglosar(txt){ return juntarPais(txt).split(/[\s,;]+/).filter(Boolean); }
 async function numerosDeArchivo(f){
   if(!f) return [];
   const buf=await f.arrayBuffer();
