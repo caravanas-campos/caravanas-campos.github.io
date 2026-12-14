@@ -2638,7 +2638,7 @@ const GS_CATS=['Vaca','Ternero','Ternera','Vaquillona','Novillo','Novillito','To
 const GS_TRANSPORTES=['Camión','Acoplado','Semi remolque','Camioneta','Trailer','Furgón','Playos','Embarcación','Avión'];
 const GS_ESTADOS={pendiente:'Pendiente',en_carga:'En carga',emitida:'Emitida',frenada:'Frenada',anulada:'Anulada'};
 const GS_RENSPA_RE=/^\d{2}\.\d{3}\.\d\.\d{5}\/[0-9A-Z]{2}$/;
-let GS_FILTRO='', GS_CAT={renspa:[],destinos:[],consignatarios:[]};
+let GS_EDIT_FN=null; let GS_FILTRO='', GS_CAT={renspa:[],destinos:[],consignatarios:[]};
 
 function gsEstilos(){
   if(document.getElementById('gs-css')) return;
@@ -2718,7 +2718,8 @@ function vGuiasSigsa(cont){
 
 // ---------------------------------------------------------------- Formulario
 function gsFormulario(box, ctx){
-  box.append(el('h3',{},'Nuevo pedido'));
+  const hTit=el('h3',{},'Nuevo pedido'); const avEd=el('div',{className:'aviso',style:'display:none'});
+  box.append(hTit,avEd); let EDIT=null;
   const lab=(txt,inp,small)=>{ const l=el('label',{htmlFor:inp.id}); l.append(txt); if(small) l.append(' ',el('small',{className:'mut',id:small.id||''},small.t||'')); l.append(inp); return l; };
   const fs=leg=>{ const f=el('fieldset',{}); f.append(el('legend',{},leg)); box.append(f); return f; };
 
@@ -2772,7 +2773,8 @@ function gsFormulario(box, ctx){
 
   const errores=el('ul',{className:'errores',id:'gs-errores',role:'alert'});
   const bG=el('button',{id:'gs-guardar',type:'button'},'Guardar pedido'); const est=el('span',{className:'cuenta',id:'gs-estado-guardar'});
-  const a2=el('div',{className:'acc'}); a2.append(bG,est); box.append(errores,a2);
+  const bCan=el('button',{id:'gs-cancelar-edicion',className:'gris',type:'button',style:'display:none'},'Cancelar edición');
+  const a2=el('div',{className:'acc'}); a2.append(bG,bCan,est); box.append(errores,a2);
 
   // --- lógica (igual a la referencia) ---
   const tipo=()=>GS_TIPOS.find(x=>x.cod===sTipo.value);
@@ -2824,8 +2826,10 @@ function gsFormulario(box, ctx){
   async function guardar(){
     errores.innerHTML=''; est.textContent='';
     const err=validar(); err.forEach(t=>errores.append(el('li',{},t))); if(err.length) return;
-    const t=tipo(), o=GS_CAT.renspa.find(x=>x.codigo===sOri.value), d=GS_CAT.destinos.find(x=>x.codigo===sDes.value),
-          c=GS_CAT.consignatarios.find(x=>x.oncca===sCon.value), an=animales();
+    const t=tipo(), an=animales(), E=EDIT||{};
+    const o=GS_CAT.renspa.find(x=>x.codigo===sOri.value)||(sOri.value===E.origen_codigo?{codigo:E.origen_codigo,nombre:E.origen_nombre}:null),
+          d=GS_CAT.destinos.find(x=>x.codigo===sDes.value)||(sDes.value===E.destino_codigo?{codigo:E.destino_codigo,nombre:E.destino_nombre}:null),
+          c=GS_CAT.consignatarios.find(x=>x.oncca===sCon.value)||(sCon.value&&sCon.value===E.consignatario_oncca?{oncca:E.consignatario_oncca,nombre:E.consignatario_nombre}:null);
     const fila={ tipo_cod:t.cod, tipo:t.nombre, motivo:sMot.value,
       origen_codigo:o.codigo, origen_nombre:o.nombre, destino_codigo:d.codigo, destino_nombre:d.nombre,
       animales:an, total:an.reduce((s,a)=>s+a.cantidad,0), caravanas:gsTokens(tCar.value),
@@ -2833,6 +2837,12 @@ function gsFormulario(box, ctx){
       faena_usuario:chFU.checked, oncca_usuario:chFU.checked?iOU.value.trim():null,
       fecha_carga:fc.getISO(), transporte:sTr.value, precintos:gsTokens(tPre.value), observaciones:iObs.value.trim()||null };
     bG.disabled=true; est.textContent='Guardando…';
+    if(EDIT){
+      try{ delete fila.total; await rpc('guias_editar',{p_id:EDIT.id,p_datos:fila});
+        const n=EDIT.id; salirEdicion(); est.textContent=`Pedido N° ${n} corregido.`; ctx.recargarLista(); }
+      catch(e){ est.textContent='No se pudo guardar el cambio: '+errMsg(e)+gsSinPatch(e); }
+      bG.disabled=false; return;
+    }
     try{
       const {data,error}=await sb.from('guias_pedidos').insert(fila).select('id').single(); if(error) throw error;
       est.textContent=`Pedido N° ${data.id} guardado. Avisale a Claude que cargue la guía.`;
@@ -2845,7 +2855,39 @@ function gsFormulario(box, ctx){
     gsOpciones(sOri, GS_CAT.renspa.map(o=>({label:o.codigo+' · '+o.nombre,value:o.codigo})), GS_CAT.renspa.length?null:'Agregá un RENSPA en Datos guardados');
     gsOpciones(sDes, GS_CAT.destinos.map(o=>({label:o.nombre+' · '+o.codigo,value:o.codigo})), GS_CAT.destinos.length?null:'Agregá un destino en Datos guardados');
     gsOpciones(sCon, GS_CAT.consignatarios.map(o=>({label:o.oncca+' · '+o.nombre,value:o.oncca})), 'Sin consignatario');
+    if(EDIT) selectsEdicion();
   };
+  // ---- Editar un pedido pendiente o en carga: se carga en este mismo formulario ----
+  function poner(sel,val,label){ if(val==null||val==='') { sel.value=''; return; }
+    if(![...sel.options].some(o=>o.value===val)) sel.append(new Option(label,val)); sel.value=val; }
+  function selectsEdicion(){ const p=EDIT;
+    poner(sOri,p.origen_codigo,`${p.origen_codigo} · ${p.origen_nombre||''}`);
+    poner(sDes,p.destino_codigo,`${p.destino_nombre||''} · ${p.destino_codigo}`);
+    poner(sCon,p.consignatario_oncca||'',`${p.consignatario_oncca} · ${p.consignatario_nombre||''}`); }
+  function limpiar(){
+    tCar.value=''; tPre.value=''; iObs.value=''; [...anim.children].slice(1).forEach(x=>x.remove());
+    anim.querySelector('input').value=''; chFU.checked=false; iOU.value=''; iOU.disabled=true; errores.innerHTML=''; contar(); }
+  function salirEdicion(){ EDIT=null; hTit.textContent='Nuevo pedido'; avEd.style.display='none';
+    bG.textContent='Guardar pedido'; bCan.style.display='none'; est.textContent=''; limpiar(); }
+  GS_EDIT_FN=p=>{
+    if(!document.body.contains(box)) return;
+    EDIT=p; errores.innerHTML=''; est.textContent='';
+    hTit.textContent=`Editar pedido N° ${p.id}`;
+    avEd.textContent=`Estás corrigiendo el pedido N° ${p.id} (${GS_ESTADOS[p.estado]||p.estado}). Cambiá lo que haga falta y tocá "Guardar cambios". El estado, el resultado y los PDF no cambian.`;
+    avEd.style.display='';
+    sTipo.value=p.tipo_cod; pintarTipo(); poner(sMot,p.motivo,p.motivo); pintarMotivo();
+    selectsEdicion();
+    [...anim.children].forEach(x=>x.remove());
+    const an=(p.animales&&p.animales.length)?p.animales:[{categoria:GS_CATS[0],cantidad:''}];
+    an.forEach((a,i)=>{ filaAnimal(); const f=anim.children[i]; f.querySelector('select').value=a.categoria; f.querySelector('input').value=a.cantidad; });
+    tCar.value=(p.caravanas||[]).join('\n'); tPre.value=(p.precintos||[]).join('\n'); iObs.value=p.observaciones||'';
+    chFU.checked=!!p.faena_usuario; iOU.disabled=!chFU.checked; iOU.value=p.oncca_usuario||'';
+    if(p.fecha_carga){ const [y,m,d]=String(p.fecha_carga).slice(0,10).split('-'); fc.input.value=`${d}/${m}/${y}`; fc.input.dispatchEvent(new Event('input')); }
+    poner(sTr,p.transporte||'Camión',p.transporte||'Camión');
+    bG.textContent='Guardar cambios'; bCan.style.display='';
+    contar(); box.scrollIntoView({behavior:'smooth',block:'start'});
+  };
+  bCan.onclick=salirEdicion;
   let SAL=[];
   (async()=>{
     try{ SAL=(await rpc('historial_salidas',{p_limite:100}))||[];
@@ -3010,6 +3052,7 @@ function gsTarjeta(x, recargar){
     dl.append(el('dt',{},'PDF de la guía'),dd); }
   if(x.tomado_en) fila('Tomado',`${gsFechaHora(x.tomado_en)} por ${x.tomado_por||'—'}`);
   if(x.resultado_en) fila('Resultado',`${gsFechaHora(x.resultado_en)} por ${x.resultado_por||'—'}`);
+  if(x.editado_en) fila('Editado',`${gsFechaHora(x.editado_en)} por ${x.editado_por||'—'}`);
   if(x.anulado_en) fila('Anulado',`${gsFechaHora(x.anulado_en)} por ${x.anulado_por||'—'}`);
   a.append(dl);
   if(car.length){ const d=el('details',{}); d.append(el('summary',{},`Ver las ${car.length} caravanas (una por renglón)`), el('pre',{},car.join('\n'))); a.append(d); }
@@ -3024,6 +3067,8 @@ function gsTarjeta(x, recargar){
       hacer(bA,()=>rpc('guias_anular',{p_id:x.id})); };
     acc.append(bT,bA);
   }
+  if(['pendiente','en_carga'].includes(est) && GS_EDIT_FN){
+    const bE=el('button',{className:'sec chico',type:'button'},'Editar pedido'); bE.onclick=()=>GS_EDIT_FN(x); acc.append(bE); }
   let caja=null;
   if(['en_carga','emitida','frenada'].includes(est)){
     const bR=el('button',{className:(est==='en_carga'?'':'sec ')+'chico',type:'button'},est==='en_carga'?'Registrar resultado':'Corregir resultado');
